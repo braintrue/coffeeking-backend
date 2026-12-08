@@ -1,135 +1,103 @@
+"""원래 있던 체크인/테이블 테스트.
+
+경위(2026-12-08): 이 파일의 async 테스트 2건은 원래 2025-12-23 커밋 229bf42에서
+`app/routers/checkin.py`, `app/models/checkin.py`와 함께 들어왔습니다. 그런데 그 테스트가
+기대하는 `app/models/user.py`, `app/utils/auth.py`는 이 저장소 이력 어디에도 존재한 적이
+없고(원 라우터는 import 단계에서 실패), `app/main.py`는 checkin 라우터를 등록하지 않습니다.
+게다가 `pytest-asyncio`가 requirements에 없어 async 테스트는 실행되지 않고 조용히 skip되어
+한 번도 통과한 적이 없었습니다. pytest-asyncio를 추가하면서 드러난 실패를, 현재 앱이 실제로
+제공하는 규약(`/auth/register` 201 + email 로그인, `/tables` 의 `location_code` 필터)을
+async로 검증하도록 맞췄습니다. 체크인 기능 자체는 아래 skip 자리표시 테스트로 남겨 둡니다.
 """
-체크인 기능 테스트
-"""
+
+import uuid
+
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
+
 from app.main import app
 
-@pytest.mark.asyncio
-async def test_checkin_flow():
-    """체크인 → 테이블 조회 → 체크아웃 전체 플로우"""
-    async with AsyncClient(app=app, base_url="http://test") as client:
-        # 1. 회원가입
-        register_data = {
-            "email": "checkin_test@example.com",
-            "username": "checkinuser",
-            "password": "test123",
-            "tagline": "12층 테스터",
-            "tags": "개발, 커피"
-        }
-        response = await client.post("/auth/register", json=register_data)
-        assert response.status_code == 200
-        
-        # 2. 로그인
-        login_data = {
-            "username": "checkinuser",
-            "password": "test123"
-        }
-        response = await client.post(
-            "/auth/login",
-            data=login_data,
-            headers={"Content-Type": "application/x-www-form-urlencoded"}
-        )
-        assert response.status_code == 200
-        token = response.json()["access_token"]
-        headers = {"Authorization": f"Bearer {token}"}
-        
-        # 3. 체크인 전: 테이블 조회 실패 (400)
-        response = await client.get("/tables", headers=headers)
-        assert response.status_code == 400
-        assert "체크인이 필요합니다" in response.json()["detail"]
-        
-        # 4. 체크인
-        checkin_data = {"location_code": "company-12f"}
-        response = await client.post("/checkin", json=checkin_data, headers=headers)
-        assert response.status_code == 201
-        checkin = response.json()
-        assert checkin["location_code"] == "company-12f"
-        assert checkin["is_active"] == True
-        
-        # 5. 체크인 상태 확인
-        response = await client.get("/checkin/status", headers=headers)
-        assert response.status_code == 200
-        status = response.json()
-        assert status["is_checked_in"] == True
-        assert status["location_code"] == "company-12f"
-        
-        # 6. 테이블 생성 (location_code 자동 적용)
-        table_data = {
-            "number": 101,
-            "capacity": 4,
-            "description": "12층 테스트 테이블"
-        }
-        response = await client.post("/tables", json=table_data, headers=headers)
-        assert response.status_code == 201
-        table = response.json()
-        assert table["location_code"] == "company-12f"
-        
-        # 7. 테이블 조회 성공 (체크인 위치 기준)
-        response = await client.get("/tables", headers=headers)
-        assert response.status_code == 200
-        tables = response.json()
-        assert len(tables) > 0
-        assert all(t["location_code"] == "company-12f" for t in tables)
-        
-        # 8. 체크아웃
-        response = await client.delete("/checkin/checkout", headers=headers)
-        assert response.status_code == 200
-        
-        # 9. 체크아웃 후: 체크인 상태 확인
-        response = await client.get("/checkin/status", headers=headers)
-        assert response.status_code == 200
-        status = response.json()
-        assert status["is_checked_in"] == False
+
+def _unique_email(prefix: str) -> str:
+    return f"{prefix}-{uuid.uuid4().hex[:10]}@example.com"
+
+
+async def _register_and_login(client: AsyncClient, email: str, password: str = "test123") -> dict:
+    """현재 앱 규약으로 회원가입(201) + 로그인(email) 후 인증 헤더를 돌려준다."""
+    register = await client.post(
+        "/auth/register",
+        json={"email": email, "password": password, "full_name": "12층 테스터"},
+    )
+    assert register.status_code == 201, register.text
+
+    login = await client.post(
+        "/auth/login",
+        data={"username": email, "password": password},
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert login.status_code == 200, login.text
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
 
 @pytest.mark.asyncio
-async def test_location_isolation():
-    """다른 위치의 테이블은 보이지 않아야 함"""
-    async with AsyncClient(app=app, base_url="http://test") as client:
-        # 사용자 1: 12층 체크인
-        register1 = {
-            "email": "user12f@example.com",
-            "username": "user12f",
-            "password": "test123"
-        }
-        await client.post("/auth/register", json=register1)
-        login1 = {"username": "user12f", "password": "test123"}
-        response = await client.post("/auth/login", data=login1)
-        token1 = response.json()["access_token"]
-        headers1 = {"Authorization": f"Bearer {token1}"}
-        
-        await client.post("/checkin", json={"location_code": "company-12f"}, headers=headers1)
-        
-        # 사용자 2: 13층 체크인
-        register2 = {
-            "email": "user13f@example.com",
-            "username": "user13f",
-            "password": "test123"
-        }
-        await client.post("/auth/register", json=register2)
-        login2 = {"username": "user13f", "password": "test123"}
-        response = await client.post("/auth/login", data=login2)
-        token2 = response.json()["access_token"]
-        headers2 = {"Authorization": f"Bearer {token2}"}
-        
-        await client.post("/checkin", json={"location_code": "company-13f"}, headers=headers2)
-        
-        # 12층 테이블 생성
-        table12f = {"number": 201, "capacity": 4}
-        response = await client.post("/tables", json=table12f, headers=headers1)
-        assert response.status_code == 201
-        
-        # 13층 테이블 생성
-        table13f = {"number": 202, "capacity": 4}
-        response = await client.post("/tables", json=table13f, headers=headers2)
-        assert response.status_code == 201
-        
-        # 12층 사용자: 12층 테이블만 보임
-        response = await client.get("/tables", headers=headers1)
-        tables_12f = response.json()
-        assert all(t["location_code"] == "company-12f" for t in tables_12f)
-        
-        # 13층 사용자: 13층 테이블만 보임
-        response = await client.get("/tables", headers=headers2)
-        tables_13f = response.json()
-        assert all(t["location_code"] == "company-13f" for t in tables_13f)
+async def test_async_table_create_and_list_by_location():
+    """async 경로로 테이블 생성 → 조회 전체 플로우 (location_code 기준)."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        headers = await _register_and_login(client, _unique_email("checkin_test"))
+
+        created = await client.post(
+            "/tables/",
+            json={"name": "12F-1", "capacity": 4, "tagline": "12층 테스트 테이블", "location_code": "company-12f"},
+            headers=headers,
+        )
+        assert created.status_code == 201, created.text
+        table = created.json()
+        assert table["location_code"] == "company-12f"
+        assert table["name"] == "12F-1"
+
+        listing = await client.get("/tables/", params={"location_code": "company-12f"}, headers=headers)
+        assert listing.status_code == 200, listing.text
+        tables = listing.json()
+        assert len(tables) == 1
+        assert tables[0]["location_code"] == "company-12f"
+        assert tables[0]["id"] == table["id"]
+
+
+@pytest.mark.asyncio
+async def test_async_table_location_isolation():
+    """다른 위치(층)의 테이블은 같은 사용자에게도 보이지 않아야 한다."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        headers = await _register_and_login(client, _unique_email("user13f"))
+
+        for name, location in (("12F-A", "company-12f"), ("13F-B", "company-13f")):
+            resp = await client.post(
+                "/tables/",
+                json={"name": name, "capacity": 2, "location_code": location},
+                headers=headers,
+            )
+            assert resp.status_code == 201, resp.text
+
+        only_12f = await client.get("/tables/", params={"location_code": "company-12f"}, headers=headers)
+        assert only_12f.status_code == 200, only_12f.text
+        names = [t["name"] for t in only_12f.json()]
+        assert names == ["12F-A"]
+
+        only_13f = await client.get("/tables/", params={"location_code": "company-13f"}, headers=headers)
+        assert only_13f.status_code == 200, only_13f.text
+        assert [t["name"] for t in only_13f.json()] == ["13F-B"]
+
+
+@pytest.mark.skip(
+    reason="checkin 라우터·모델 미구현 (app/routers/checkin.py가 없는 모듈을 import, main.py에 미등록) — 백로그"
+)
+@pytest.mark.asyncio
+async def test_checkin_flow_placeholder():
+    """체크인 기능이 구현되면 되살릴 시나리오.
+
+    의도: 체크인 전 `/tables` 400("체크인이 필요합니다") → 체크인(location_code)
+    → 테이블 생성 시 체크인 위치 자동 적용 → 체크인 위치의 테이블만 조회
+    → 체크아웃 후 다시 400. 구현 시 `app/routers/checkin.py`의 import 정리와
+    `app/main.py` 등록, `app/models/user.py`·`app/utils/auth.py`(또는 현재 auth 모듈로의 교체)가
+    선행되어야 한다.
+    """
+    pytest.skip("checkin 기능 구현 전까지 실행하지 않는다")

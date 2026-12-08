@@ -45,6 +45,20 @@ db_module.SessionLocal = TestingSessionLocal
 # ---------------------------------------------------------
 # 3) DB 초기화 (테이블 생성)
 # ---------------------------------------------------------
+@pytest.fixture(autouse=True)
+def ensure_schema():
+    """모든 테스트에 DB 스키마를 보장한다.
+
+    test_checkin.py 의 async 테스트는 client 픽스처를 쓰지 않고
+    AsyncClient(app=app) 를 직접 만들기 때문에, 이 픽스처가 없으면
+    in-memory DB 에 테이블이 없어 'no such table' 로 실패한다.
+    create_all/drop_all 은 멱등이라 sync 테스트 픽스처와 겹쳐도 안전하다.
+    """
+    Base.metadata.create_all(bind=engine)
+    yield
+    Base.metadata.drop_all(bind=engine)
+
+
 @pytest.fixture(scope="function")
 def setup_database():
     Base.metadata.create_all(bind=engine)
