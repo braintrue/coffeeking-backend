@@ -11,6 +11,12 @@ from app.schemas.base import (
     UserCreate,
     UserOut,
 )
+from app.schemas.checkin import (
+    CheckInCreate,
+    CheckInResponse,
+    CheckInStatus,
+    CheckOutResponse,
+)
 
 __all__ = [
     "UserCreate",
@@ -24,4 +30,8 @@ __all__ = [
     "OrderOut",
     "MatchCreate",
     "MatchOut",
+    "CheckInCreate",
+    "CheckInResponse",
+    "CheckInStatus",
+    "CheckOutResponse",
 ]

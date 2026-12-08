@@ -1,3 +1,4 @@
+from app.models.checkin import CheckIn
 from app.models.core import Match, Menu, Order, OrderItem, Table, User
 
 __all__ = [
@@ -7,4 +8,5 @@ __all__ = [
     "Order",
     "OrderItem",
     "Match",
+    "CheckIn",
 ]

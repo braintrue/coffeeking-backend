@@ -15,6 +15,7 @@ class User(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     orders = relationship("Order", back_populates="user")
+    checkins = relationship("CheckIn", back_populates="user")
     hosted_matches = relationship("Match", foreign_keys="Match.host_id", back_populates="host")
     guest_matches = relationship("Match", foreign_keys="Match.guest_id", back_populates="guest")
 

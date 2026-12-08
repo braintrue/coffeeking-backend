@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.database import Base, engine, session_scope
-from app.routers import auth, menu, table, order, match
+from app.routers import auth, checkin, menu, table, order, match
 from app.utils.seed import seed_menus
 
 settings = get_settings()
@@ -39,6 +39,7 @@ app.add_middleware(
 
 # 라우터 등록
 app.include_router(auth.router)
+app.include_router(checkin.router)
 app.include_router(menu.router)
 app.include_router(table.router)
 app.include_router(order.router)

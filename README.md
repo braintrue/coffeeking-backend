@@ -9,7 +9,7 @@ FastAPI 기반의 CoffeeKing 백엔드 MVP 스캐폴딩입니다. 로컬 개발 
   - `database.py`: SQLAlchemy 엔진/세션 팩토리
   - `models/`: SQLAlchemy 모델 정의
   - `schemas/`: Pydantic 스키마 정의
-  - `routers/`: 인증·메뉴·테이블·주문·매칭 라우터
+  - `routers/`: 인증·체크인·메뉴·테이블·주문·매칭 라우터
   - `utils/`: JWT/비밀번호 유틸, 시드 로더
 - `data/menus_seed.json`: 초기 메뉴 데이터
 - `Dockerfile`, `docker-compose.yml`: 컨테이너 실행 구성
@@ -43,6 +43,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES=60
 
 ## 🧰 기본 기능
 - **인증**: 회원가입/로그인, JWT 발급, `/auth/me`로 토큰 검증
+- **체크인**: `/checkin`으로 위치 코드(`location_code`) 체크인(4시간 유효), `/checkin/status`로 상태 조회, `/checkin/checkout`으로 체크아웃
 - **메뉴**: `/menus`에서 메뉴 조회·생성, 앱 시작 시 `menus_seed.json`으로 자동 시드
 - **테이블**: 테이블 생성/목록/상태 업데이트
 - **주문**: 간단한 주문 생성과 합계 계산
